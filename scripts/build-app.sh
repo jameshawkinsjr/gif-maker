@@ -11,7 +11,7 @@
 #                       "Developer ID Application" certificate in your keychain,
 #                       then the first "Apple Development" one, or ad-hoc ("-")
 #                       if there is neither.
-#   BUNDLE_ID           Bundle identifier (default: app.gifmaker.GifMaker).
+#   BUNDLE_ID           Bundle identifier (default: io.devonshirelabs.gif-maker).
 #   VERSION             Version string (default: 1.0.0).
 #
 # Why signing matters: macOS ties the Screen Recording permission to the app's
