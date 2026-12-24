@@ -125,6 +125,8 @@ swift build   # debug build
 swift test    # unit tests for the encoder, frame planning, export, capture geometry and updates
 ```
 
+Pull requests run `swift test` on GitHub's macOS runner (`.github/workflows/ci.yml`).
+
 Debug builds include a small automation hook for driving the app from a script (see `Sources/GifMaker/Automation.swift`); it is compiled out of release builds.
 
 ### Making a release

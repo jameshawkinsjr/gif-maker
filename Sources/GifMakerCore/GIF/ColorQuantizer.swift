@@ -48,7 +48,11 @@ final class ColorQuantizer {
 
     @inline(__always)
     private static func bin(_ pixel: UInt32) -> Int {
-        Int(((pixel >> 2) & 0x3F) | ((pixel >> 4) & 0xFC0) | ((pixel >> 6) & 0x3F000))
+        // Three lines, since Xcode 26.6's compiler gives up type-checking them as one.
+        let blue = (pixel >> 2) & 0x3F
+        let green = (pixel >> 4) & 0xFC0
+        let red = (pixel >> 6) & 0x3F000
+        return Int(red | green | blue)
     }
 
     /// Adds one pixel to the histogram for the palette being built.
