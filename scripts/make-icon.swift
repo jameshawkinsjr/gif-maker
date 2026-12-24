@@ -3,7 +3,8 @@
 //     swift scripts/make-icon.swift <output.iconset>
 //
 // `iconutil -c icns <output.iconset>` then turns that into AppIcon.icns.
-// The build script runs both steps, so the icon never needs to be checked in.
+// The result is checked in as Resources/AppIcon.icns, which the build and the Mac App Store
+// build (scripts/store.sh) copy. Run both steps again after changing this drawing.
 
 import AppKit
 import CoreText

@@ -166,7 +166,12 @@
                 replyState()
             case "settings":
                 // settings [updates]
+#if STORE_BUILD
+                app.showSettings(pane: .general)
+#else
                 app.showSettings(pane: arguments.first == "updates" ? .updates : .general)
+#endif
+#if !STORE_BUILD
             case "updates":
                 replyUpdates()
             case "update-folder":
@@ -181,6 +186,7 @@
                 // Installs the available update and restarts, as the button in Settings does.
                 app.updates.installUpdate()
                 replyUpdates()
+#endif
             case "appearance":
                 switch arguments.first {
                 case "light": NSApp.appearance = NSAppearance(named: .aqua)
@@ -234,6 +240,7 @@
             reply("windows", ["windows": windows, "active": NSApp.isActive])
         }
 
+#if !STORE_BUILD
         private func replyUpdates() {
             let updates = app.updates
             reply(
@@ -247,6 +254,7 @@
                     "adHoc": updates.isAdHocSigned,
                 ])
         }
+#endif
 
         /// Reports which window the system would deliver a click at `point` to.
         private func replyHit(_ point: NSPoint) {

@@ -7,7 +7,9 @@ import SwiftUI
 final class SettingsNavigation: ObservableObject {
     enum Pane: Hashable {
         case general
+#if !STORE_BUILD
         case updates
+#endif
     }
 
     @Published var pane: Pane = .general
@@ -16,7 +18,9 @@ final class SettingsNavigation: ObservableObject {
 struct SettingsView: View {
     @ObservedObject var preferences: Preferences
     @ObservedObject var store: RecordingStore
+#if !STORE_BUILD
     @ObservedObject var updates: UpdateController
+#endif
     @ObservedObject var navigation: SettingsNavigation
     let onClearCaptures: () -> Void
 
@@ -27,9 +31,11 @@ struct SettingsView: View {
             pane { general }
                 .tabItem { Text("General") }
                 .tag(SettingsNavigation.Pane.general)
+#if !STORE_BUILD
             pane { UpdatesSection(preferences: preferences, updates: updates) }
                 .tabItem { Text(updates.availableUpdate == nil ? "Updates" : "Updates •") }
                 .tag(SettingsNavigation.Pane.updates)
+#endif
         }
         .padding(.top, 8)
         .frame(width: 460)
@@ -99,6 +105,7 @@ struct SettingsView: View {
     }
 }
 
+#if !STORE_BUILD
 /// The Updates part of Settings: where builds are published, and what's there.
 private struct UpdatesSection: View {
     @ObservedObject var preferences: Preferences
@@ -249,6 +256,7 @@ extension String {
         prefix(1).lowercased() + dropFirst()
     }
 }
+#endif
 
 enum ScreenRecordingPermission {
     static func openSystemSettings() {
@@ -257,6 +265,7 @@ enum ScreenRecordingPermission {
         }
     }
 
+#if !STORE_BUILD
     /// After an update signed differently from the version before: macOS keeps
     /// the old entry in its list, but it no longer matches the app.
     @MainActor
@@ -272,6 +281,7 @@ enum ScreenRecordingPermission {
             openSystemSettings()
         }
     }
+#endif
 
     /// Explains how to grant access once the system's own prompt won't appear again.
     @MainActor

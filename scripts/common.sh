@@ -6,11 +6,11 @@
 #                       then the first "Apple Development" one, or ad-hoc ("-")
 #                       if there is neither.
 #   BUNDLE_ID           Bundle identifier (default: io.devonshirelabs.gif-maker).
-#   VERSION             Version string (default: 1.0.0).
+#   VERSION             Version string (default: the VERSION file).
 
 APP_NAME="GIF Maker"
 BUNDLE_ID="${BUNDLE_ID:-io.devonshirelabs.gif-maker}"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-$(cat VERSION)}"
 BUILD_DIR="build"
 
 # Prints the code-signing identity to use; "-" means ad-hoc.

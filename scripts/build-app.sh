@@ -12,7 +12,7 @@
 #                       then the first "Apple Development" one, or ad-hoc ("-")
 #                       if there is neither.
 #   BUNDLE_ID           Bundle identifier (default: io.devonshirelabs.gif-maker).
-#   VERSION             Version string (default: 1.0.0).
+#   VERSION             Version string (default: the VERSION file).
 #
 # Why signing matters: macOS ties the Screen Recording permission to the app's
 # signature. With a real certificate the permission survives rebuilds. An
@@ -57,12 +57,8 @@ cp "$BIN_DIR/gifmaker-mcp" "$APP/Contents/Helpers/gifmaker-mcp"
 sed -e "s/__BUNDLE_ID__/$BUNDLE_ID/" -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 
-echo "==> Drawing the icon"
-ICONSET="$BUILD_DIR/AppIcon.iconset"
-rm -rf "$ICONSET"
-swift scripts/make-icon.swift "$ICONSET"
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
-rm -rf "$ICONSET"
+echo "==> Copying the icon"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 IDENTITY="$(signing_identity)"
 SIGN_FLAGS=()
