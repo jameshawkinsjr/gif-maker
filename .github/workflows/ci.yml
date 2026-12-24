@@ -1,0 +1,22 @@
+# Runs the Swift tests on each pull request. No secrets and no signing.
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # macos-26 is pinned so the image doesn't change under us; its default Xcode (26.6) builds this app.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the tests
+        run: swift test
