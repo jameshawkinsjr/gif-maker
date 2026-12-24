@@ -8,7 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let preferences = Preferences.shared
     let store: RecordingStore
     let capture: CaptureController
+#if !STORE_BUILD
     let updates: UpdateController
+#endif
     private(set) var captureWindow: CaptureWindowController!
     private(set) var editors: [UUID: EditorWindowController] = [:]
 
@@ -36,7 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         store = RecordingStore(directory: directory)
         capture = CaptureController(store: store, preferences: preferences)
+#if !STORE_BUILD
         updates = UpdateController(preferences: preferences)
+#endif
         super.init()
     }
 
@@ -92,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         captureWindow.show()
         NSApp.activate(ignoringOtherApps: true)
 
+#if !STORE_BUILD
         // An update restarts the app, so it waits for anything that would be lost.
         updates.installBlocker = { [weak self] in
             guard let self else { return nil }
@@ -109,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 MainActor.assumeIsolated { ScreenRecordingPermission.showAlertAfterUpdate() }
             }
         }
+#endif
 
         #if DEBUG
             automation = Automation.startIfRequested(app: self)
@@ -177,10 +183,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 backing: .buffered, defer: false)
             window.title = "GIF Maker Settings"
             window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(
-                rootView: SettingsView(
-                    preferences: preferences, store: store, updates: updates, navigation: settingsNavigation,
-                    onClearCaptures: { [weak self] in self?.captureWindow.confirmClearCaptures() }))
+#if STORE_BUILD
+            let settings = SettingsView(
+                preferences: preferences, store: store, navigation: settingsNavigation,
+                onClearCaptures: { [weak self] in self?.captureWindow.confirmClearCaptures() })
+#else
+            let settings = SettingsView(
+                preferences: preferences, store: store, updates: updates, navigation: settingsNavigation,
+                onClearCaptures: { [weak self] in self?.captureWindow.confirmClearCaptures() })
+#endif
+            window.contentViewController = NSHostingController(rootView: settings)
             window.center()
             settingsWindow = window
         }
@@ -221,11 +233,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         appMenu.addItem(
             withTitle: "About GIF Maker", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
+#if !STORE_BUILD
         appMenu.addItem(
             ClosureMenuItem(title: "Check for Updates…") { [weak self] in
                 self?.showSettings(pane: .updates)
                 self?.updates.checkNow()
             })
+#endif
         appMenu.addItem(.separator())
         appMenu.addItem(ClosureMenuItem(title: "Settings…", keyEquivalent: ",") { [weak self] in self?.showSettings() })
         appMenu.addItem(.separator())
@@ -325,6 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             menu.addItem(ClosureMenuItem(title: "Show Capture Window") { [weak self] in self?.captureWindow.show() })
             menu.addItem(.separator())
+#if !STORE_BUILD
             if let update = updates.availableUpdate {
                 // Installing is a click away in Settings; nothing interrupts to offer it.
                 menu.addItem(
@@ -332,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self?.showSettings(pane: .updates)
                     })
             }
+#endif
             menu.addItem(ClosureMenuItem(title: "Settings…") { [weak self] in self?.showSettings() })
             menu.addItem(ClosureMenuItem(title: "Quit GIF Maker") { NSApp.terminate(nil) })
         }

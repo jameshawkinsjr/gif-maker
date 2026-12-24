@@ -19,10 +19,12 @@ final class Preferences: ObservableObject {
         static let hotKeyCleared = "recordHotKeyCleared"
         static let captureArea = "captureArea"
         static let showsCaptures = "showsCaptures"
+#if !STORE_BUILD
         static let updateFolder = "updateFolder"
         static let automaticallyChecksForUpdates = "automaticallyChecksForUpdates"
         static let lastUpdateCheck = "lastUpdateCheck"
         static let lastUpdateCheckWasUpToDate = "lastUpdateCheckWasUpToDate"
+#endif
     }
 
     /// Include the mouse pointer in recordings.
@@ -49,6 +51,7 @@ final class Preferences: ObservableObject {
     /// Whether the strip of captured clips is shown under the capture window.
     @Published var showsCaptures: Bool { didSet { defaults.set(showsCaptures, forKey: Key.showsCaptures) } }
 
+#if !STORE_BUILD
     /// The folder new builds are published to, where the app looks for updates.
     /// It is a plain path: the app isn't sandboxed, so it needs no bookmark.
     @Published var updateFolder: URL? {
@@ -80,6 +83,7 @@ final class Preferences: ObservableObject {
         get { defaults.bool(forKey: Key.lastUpdateCheckWasUpToDate) }
         set { defaults.set(newValue, forKey: Key.lastUpdateCheckWasUpToDate) }
     }
+#endif
 
     /// The last position of the capture area, in screen coordinates.
     var captureArea: CGRect? {
@@ -104,16 +108,20 @@ final class Preferences: ObservableObject {
             Key.openEditorAfterRecording: true,
             Key.maximumDuration: 30.0,
             Key.showsCaptures: true,
-            Key.automaticallyChecksForUpdates: true,
         ])
+#if !STORE_BUILD
+        defaults.register(defaults: [Key.automaticallyChecksForUpdates: true])
+#endif
         captureCursor = defaults.bool(forKey: Key.captureCursor)
         highlightClicks = defaults.bool(forKey: Key.highlightClicks)
         openEditorAfterRecording = defaults.bool(forKey: Key.openEditorAfterRecording)
         maximumDuration = defaults.double(forKey: Key.maximumDuration)
         showsCaptures = defaults.bool(forKey: Key.showsCaptures)
+#if !STORE_BUILD
         updateFolder = defaults.string(forKey: Key.updateFolder).map { URL(fileURLWithPath: $0, isDirectory: true) }
         automaticallyChecksForUpdates = defaults.bool(forKey: Key.automaticallyChecksForUpdates)
         lastUpdateCheck = defaults.object(forKey: Key.lastUpdateCheck) as? Date
+#endif
         if let data = defaults.data(forKey: Key.hotKey), let combo = try? JSONDecoder().decode(KeyCombo.self, from: data) {
             hotKey = combo
         } else if defaults.bool(forKey: Key.hotKeyCleared) {
