@@ -57,6 +57,12 @@ Things to know:
 - If GIF Maker can't replace itself where it is installed (for example, in a folder only an administrator can change), it shows you the disk image instead so you can drag the app across yourself. **Show Disk Image** does the same at any time.
 - What the last install did is logged in `~/Library/Logs/GIF Maker/Update.log`.
 
+The Mac App Store build has no updater: the store updates it. Its Settings have no Updates pane, and the command-line helper below is left out.
+
+## Mac App Store build
+
+`scripts/store.sh` (from the shared kit, see `store.conf`) builds, signs and packages the store version, and with `--upload` sends it to App Store Connect. It needs an Apple Distribution and an installer certificate, and a provisioning profile at the path in `store.conf`, none of which are in the repository. Run `scripts/store.sh --help` for its options.
+
 ## Build from source
 
 ```sh
