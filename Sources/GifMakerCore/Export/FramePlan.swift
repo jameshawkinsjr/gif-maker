@@ -3,7 +3,8 @@ import Foundation
 /// Turns edit settings into a concrete list of frames: which moments of the
 /// source to sample, in what order to show them, and for how long.
 public struct FramePlan: Equatable, Sendable {
-    /// Moments of the source recording to sample, ascending.
+    /// Moments of the source recording to sample, ascending and never inside a cut.
+    /// Empty when the cuts leave nothing to show.
     public let sourceTimes: [Double]
     /// Indices into `sourceTimes` in the order they are shown.
     public let sequence: [Int]
@@ -25,7 +26,10 @@ public struct FramePlan: Equatable, Sendable {
     ) {
         let start = max(0, min(settings.trimStart, sourceDuration))
         let end = max(start, min(settings.trimEnd, sourceDuration))
-        let length = end - start
+        var clamped = settings
+        clamped.trimStart = start
+        clamped.trimEnd = end
+        let kept = clamped.keptRanges
         let speed = min(max(settings.speed, EditSettings.speedRange.lowerBound), EditSettings.speedRange.upperBound)
 
         // Speed changes how long each frame is shown rather than which frames are
@@ -36,9 +40,25 @@ public struct FramePlan: Equatable, Sendable {
         }
         frameDelay = 1 / (sampleFPS * speed)
 
-        let count = max(1, Int((length * sampleFPS).rounded()))
-        let lastUsable = max(start, end - 0.001)
-        sourceTimes = (0..<count).map { min(start + Double($0) / sampleFPS, lastUsable) }
+        var times: [Double] = []
+        if !kept.isEmpty {
+            var piece = 0
+            var pieceOffset = 0.0  // when the piece starts, in seconds of kept video
+            for index in 0..<max(1, Int((clamped.keptDuration * sampleFPS).rounded())) {
+                let offset = Double(index) / sampleFPS
+                while piece < kept.count - 1, offset - pieceOffset >= kept[piece].upperBound - kept[piece].lowerBound {
+                    pieceOffset += kept[piece].upperBound - kept[piece].lowerBound
+                    piece += 1
+                }
+                // Rounding must never push a sample over the edge of a cut.
+                let range = kept[piece]
+                times.append(max(range.lowerBound, min(range.lowerBound + offset - pieceOffset, range.upperBound - 0.001)))
+            }
+        } else if (settings.cuts ?? []).isEmpty {
+            times = [start]
+        }
+        sourceTimes = times
+        let count = times.count
 
         switch settings.loopType {
         case .normal:

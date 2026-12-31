@@ -85,6 +85,7 @@ final class EditorModel: ObservableObject {
     @Published var tab: EditorTab = .options
     @Published var isPlaying = true
     @Published var selectedCaptionID: UUID?
+    @Published var selectedCutID: UUID?
     @Published var exportStatus: ExportStatus = .idle
     @Published var sizeEstimate: SizeEstimate = .unknown
     @Published var filmstrip: [CGImage] = []
@@ -180,7 +181,7 @@ final class EditorModel: ObservableObject {
         saveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
 
-        if new.trimStart != old.trimStart || new.trimEnd != old.trimEnd {
+        if new.trimStart != old.trimStart || new.trimEnd != old.trimEnd || new.cuts != old.cuts {
             applyPlaybackRange()
         }
         guard isPlaying, !isScrubbing else { return }
@@ -200,8 +201,13 @@ final class EditorModel: ObservableObject {
     // MARK: Playback
 
     private func time(_ seconds: Double) -> CMTime {
-        CMTime(seconds: seconds, preferredTimescale: 600)
+        // As fine as the exporter's, so the frame shown at the edge of a cut is the one exported.
+        CMTime(seconds: seconds, preferredTimescale: 60000)
     }
+
+    /// Where the loop begins and ends: the trim points, unless a cut covers them.
+    private var loopStart: Double { settings.keptRanges.first?.lowerBound ?? settings.trimStart }
+    private var loopEnd: Double { settings.keptRanges.last?.upperBound ?? settings.trimEnd }
 
     private var canPreviewReverse: Bool {
         player.currentItem?.canPlayReverse ?? false
@@ -209,12 +215,16 @@ final class EditorModel: ObservableObject {
 
     private func applyPlaybackRange() {
         guard let item = player.currentItem else { return }
-        // Playback stops by itself exactly at the trim points; `tick` then loops it.
-        item.forwardPlaybackEndTime = time(settings.trimEnd)
-        item.reversePlaybackEndTime = time(settings.trimStart)
+        // Playback stops by itself exactly at the end of the kept piece it's in; `tick`
+        // then loops it or jumps over the cut.
+        let now = player.currentTime().seconds
+        let kept = settings.keptRanges
+        item.forwardPlaybackEndTime = time(kept.first { $0.upperBound > now + 0.002 }?.upperBound ?? loopEnd)
+        item.reversePlaybackEndTime = time(kept.last { $0.lowerBound < now - 0.002 }?.lowerBound ?? loopStart)
     }
 
     private func applyRate() {
+        applyPlaybackRange()
         let speed = Float(settings.speed)
         player.rate = direction == .forward ? speed : -speed
     }
@@ -224,7 +234,7 @@ final class EditorModel: ObservableObject {
         guard player.currentItem?.status == .readyToPlay else { return }
         let backwards = settings.loopType == .reverse && canPreviewReverse
         direction = backwards ? .backward : .forward
-        restart(from: backwards ? settings.trimEnd - 0.001 : settings.trimStart)
+        restart(from: backwards ? loopEnd - 0.001 : loopStart)
     }
 
     private func restart(from seconds: Double) {
@@ -246,32 +256,41 @@ final class EditorModel: ObservableObject {
             player.currentItem?.status == .readyToPlay
         else { return }
 
-        let start = settings.trimStart
-        let end = settings.trimEnd
+        let kept = settings.keptRanges
+        let start = loopStart
+        let end = loopEnd
         let stopped = player.rate == 0
+        // Playback can stop a little short of the edge it was heading for.
+        let slack = stopped ? 0.15 : 0.002
 
         switch direction {
         case .forward:
-            let reachedEnd = now >= end - 0.002 || (stopped && now >= end - 0.15)
-            if reachedEnd {
+            if now >= end - slack {
                 if settings.loopType == .pingPong, canPreviewReverse {
                     direction = .backward
                     applyRate()
                 } else {
                     restartLoop()
                 }
+            } else if let next = kept.first(where: { now < $0.upperBound - slack }),
+                next.lowerBound > start, now < next.lowerBound - 0.002
+            {
+                restart(from: next.lowerBound)
             } else if stopped || now < start - 0.05 {
                 now < start - 0.05 ? restartLoop() : applyRate()
             }
         case .backward:
-            let reachedStart = now <= start + 0.002 || (stopped && now <= start + 0.15)
-            if reachedStart {
+            if now <= start + slack {
                 if settings.loopType == .pingPong {
                     direction = .forward
                     applyRate()
                 } else {
                     restartLoop()
                 }
+            } else if let next = kept.last(where: { now > $0.lowerBound + slack }),
+                next.upperBound < end, now > next.upperBound + 0.002
+            {
+                restart(from: next.upperBound - 0.001)
             } else if stopped || now > end + 0.05 {
                 now > end + 0.05 ? restartLoop() : applyRate()
             }
@@ -282,7 +301,7 @@ final class EditorModel: ObservableObject {
         isPlaying.toggle()
         if isPlaying {
             let now = player.currentTime().seconds
-            if now < settings.trimStart - 0.01 || now > settings.trimEnd - 0.02 {
+            if now < loopStart - 0.01 || now > loopEnd - 0.02 {
                 restartLoop()
             } else {
                 applyRate()
@@ -327,7 +346,7 @@ final class EditorModel: ObservableObject {
             restartLoop()
         } else {
             let now = clock.time
-            if now < settings.trimStart || now > settings.trimEnd - 0.02 { restartLoop() } else { applyRate() }
+            if now < loopStart || now > loopEnd - 0.02 { restartLoop() } else { applyRate() }
         }
     }
 
@@ -335,17 +354,68 @@ final class EditorModel: ObservableObject {
 
     func setTrimStart(_ seconds: Double) {
         let limit = settings.trimEnd - EditSettings.minimumTrimLength
-        let value = min(max(0, seconds), max(0, limit))
-        recording.settings.trimStart = value
-        scrub(to: value)
+        recording.settings.move(\.trimStart, to: min(max(0, seconds), max(0, limit)))
+        scrub(to: settings.trimStart)
     }
 
     func setTrimEnd(_ seconds: Double) {
         let limit = settings.trimStart + EditSettings.minimumTrimLength
-        let value = max(min(recording.duration, seconds), min(recording.duration, limit))
-        recording.settings.trimEnd = value
+        recording.settings.move(
+            \.trimEnd, to: max(min(recording.duration, seconds), min(recording.duration, limit)))
         // Show the last frame that's included rather than the first one that isn't.
-        scrub(to: value - 1.0 / 30)
+        scrub(to: settings.trimEnd - 1.0 / 30)
+    }
+
+    // MARK: Cuts
+
+    var cuts: [Cut] { settings.cuts ?? [] }
+
+    var canAddCut: Bool { settings.keptDuration > 2 * EditSettings.minimumTrimLength }
+
+    /// Cuts a short slice at the playhead, ready for its edges to be dragged. When the
+    /// playhead is already inside a cut, selects that one instead.
+    func addCut() {
+        if selectCut(at: clock.time) { return }
+        guard canAddCut else { return }
+        let length = min(1, settings.keptDuration / 2)
+        let start = max(settings.trimStart, min(clock.time, settings.trimEnd - length))
+        let cut = Cut(start: start, end: start + length)
+        recording.settings.cuts = cuts + [cut]
+        selectCut(cut.id)
+    }
+
+    func deleteCut(_ id: UUID) {
+        recording.settings.cuts?.removeAll { $0.id == id }
+        if selectedCutID == id { selectedCutID = nil }
+    }
+
+    func selectCut(_ id: UUID?) {
+        selectedCutID = id
+        // Take the keyboard from any caption field, so Delete applies to the cut.
+        if id != nil { NSApp.keyWindow?.makeFirstResponder(nil) }
+    }
+
+    /// Selects the cut covering `seconds`, or nothing. Returns whether there was one.
+    @discardableResult
+    func selectCut(at seconds: Double) -> Bool {
+        let cut = cuts.last { $0.start <= seconds && seconds < $0.end }
+        selectCut(cut?.id)
+        return cut != nil
+    }
+
+    func setCutStart(_ id: UUID, to seconds: Double) {
+        guard let index = cuts.firstIndex(where: { $0.id == id }) else { return }
+        let limit = cuts[index].end - EditSettings.minimumTrimLength
+        recording.settings.move(\.cuts![index].start, to: max(0, min(seconds, limit)))
+        // Show the very last frame that can be exported before the cut.
+        scrub(to: cuts[index].start - 0.0005)
+    }
+
+    func setCutEnd(_ id: UUID, to seconds: Double) {
+        guard let index = cuts.firstIndex(where: { $0.id == id }) else { return }
+        let limit = cuts[index].start + EditSettings.minimumTrimLength
+        recording.settings.move(\.cuts![index].end, to: min(recording.duration, max(seconds, limit)))
+        scrub(to: cuts[index].end)
     }
 
     // MARK: Captions
@@ -390,6 +460,9 @@ final class EditorModel: ObservableObject {
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             generator.maximumSize = CGSize(width: 240, height: 120)
             generator.appliesPreferredTrackTransform = true
+            // By default it uses the nearest keyframe, which can be seconds away: too far to place a cut by.
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
             var images: [CGImage] = []
             for index in 0..<count {
                 let seconds = duration * (Double(index) + 0.5) / Double(count)

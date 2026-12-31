@@ -2,6 +2,7 @@ import GifMakerCore
 import SwiftUI
 
 private let trimColor = Color(red: 1.0, green: 0.78, blue: 0.0)
+private let cutColor = Color(red: 0.95, green: 0.27, blue: 0.23)
 
 func formatSeconds(_ seconds: Double) -> String {
     String(format: "%.1fs", max(0, seconds))
@@ -75,18 +76,39 @@ private struct TrimSection: View {
                 HStack {
                     Text(formatSeconds(model.settings.trimStart))
                     Spacer()
-                    Text("\(formatSeconds(model.settings.trimmedDuration)) selected of \(formatSeconds(model.recording.duration))")
+                    Text("\(formatSeconds(model.settings.keptDuration)) selected of \(formatSeconds(model.recording.duration))")
                     Spacer()
                     Text(formatSeconds(model.settings.trimEnd))
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             }
+
+            Button {
+                model.addCut()
+            } label: {
+                Label("Cut", systemImage: "scissors")
+                    .frame(height: 44)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!model.canAddCut)
+            .help("Cut out a slice at the playhead, then drag its edges")
+
+            Button {
+                if let id = model.selectedCutID { model.deleteCut(id) }
+            } label: {
+                Image(systemName: "trash")
+                    .frame(height: 44)
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.selectedCutID == nil)
+            .help("Remove the selected cut and restore that slice (Delete)")
+            .accessibilityLabel("Remove selected cut")
         }
     }
 }
 
-/// A filmstrip of the whole recording with draggable start and end handles.
+/// A filmstrip of the whole recording with draggable handles for the trim points and cuts.
 private struct TrimBar: View {
     @ObservedObject var model: EditorModel
     @State private var grabOffset: CGFloat?
@@ -114,6 +136,7 @@ private struct TrimBar: View {
                             .onChanged { value in
                                 if !isScrubbing {
                                     isScrubbing = true
+                                    model.selectCut(at: seconds(value.location.x))
                                     model.beginScrub()
                                 }
                                 model.scrub(to: seconds(value.location.x))
@@ -148,23 +171,72 @@ private struct TrimBar: View {
 
                 Playhead(clock: model.clock, duration: duration, inner: inner, inset: handleWidth, height: height)
                     .allowsHitTesting(false)
+                    .zIndex(2)
 
-                TrimHandle(isLeading: true, width: handleWidth, height: height)
+                TrimHandle(isLeading: true, width: handleWidth, height: height, help: "Drag to trim the start")
                     .offset(x: startX - handleWidth)
                     .gesture(handleDrag(position: startX) { model.setTrimStart(seconds($0)) })
                     .accessibilityLabel("Trim start")
                     .accessibilityValue(formatSeconds(model.settings.trimStart))
-                TrimHandle(isLeading: false, width: handleWidth, height: height)
+                TrimHandle(isLeading: false, width: handleWidth, height: height, help: "Drag to trim the end")
                     .offset(x: endX)
                     .gesture(handleDrag(position: endX) { model.setTrimEnd(seconds($0)) })
                     .accessibilityLabel("Trim end")
                     .accessibilityValue(formatSeconds(model.settings.trimEnd))
+
+                ForEach(model.cuts) { cut in
+                    cutView(
+                        cut, startX: handleWidth + CGFloat(cut.start / duration) * inner,
+                        endX: handleWidth + CGFloat(cut.end / duration) * inner, height: height, seconds: seconds)
+                        // Keeps the selected cut's handles reachable where cuts meet.
+                        .zIndex(model.selectedCutID == cut.id ? 1 : 0)
+                }
             }
             .coordinateSpace(name: "trim")
         }
     }
 
-    /// Dragging a handle moves its trim point, keeping the grab point under the cursor.
+    /// The shaded slice, with its handles outside it so they don't overlap when the cut is short.
+    private func cutView(
+        _ cut: Cut, startX: CGFloat, endX: CGFloat, height: CGFloat, seconds: @escaping (CGFloat) -> Double
+    ) -> some View {
+        let handle: CGFloat = 9
+        let isSelected = model.selectedCutID == cut.id
+        return ZStack(alignment: .topLeading) {
+            // Clicks fall through to the filmstrip, which selects the cut.
+            Rectangle()
+                .fill(Color.black.opacity(0.5))
+                .overlay(cutColor.opacity(0.45))
+                .overlay(Rectangle().strokeBorder(Color.white, lineWidth: isSelected ? 2 : 0))
+                .frame(width: max(0, endX - startX), height: height)
+                .offset(x: startX)
+                .allowsHitTesting(false)
+            TrimHandle(isLeading: true, width: handle, height: height, color: cutColor, help: "Drag to move the start of the cut")
+                .offset(x: startX - handle)
+                .gesture(
+                    handleDrag(position: startX) {
+                        model.selectCut(cut.id)
+                        model.setCutStart(cut.id, to: seconds($0))
+                    }
+                )
+                .accessibilityLabel("Cut start")
+                .accessibilityValue(formatSeconds(cut.start))
+                .accessibilityAction(named: "Remove cut") { model.deleteCut(cut.id) }
+            TrimHandle(isLeading: false, width: handle, height: height, color: cutColor, help: "Drag to move the end of the cut")
+                .offset(x: endX)
+                .gesture(
+                    handleDrag(position: endX) {
+                        model.selectCut(cut.id)
+                        model.setCutEnd(cut.id, to: seconds($0))
+                    }
+                )
+                .accessibilityLabel("Cut end")
+                .accessibilityValue(formatSeconds(cut.end))
+                .accessibilityAction(named: "Remove cut") { model.deleteCut(cut.id) }
+        }
+    }
+
+    /// Dragging a handle moves its edge, keeping the grab point under the cursor.
     private func handleDrag(position: CGFloat, update: @escaping (CGFloat) -> Void) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("trim"))
             .onChanged { value in
@@ -185,13 +257,15 @@ private struct TrimHandle: View {
     let isLeading: Bool
     let width: CGFloat
     let height: CGFloat
+    var color = trimColor
+    let help: String
 
     var body: some View {
         UnevenRoundedRectangle(
             topLeadingRadius: isLeading ? 5 : 0, bottomLeadingRadius: isLeading ? 5 : 0,
             bottomTrailingRadius: isLeading ? 0 : 5, topTrailingRadius: isLeading ? 0 : 5
         )
-        .fill(trimColor)
+        .fill(color)
         .frame(width: width, height: height)
         .overlay(
             Capsule()
@@ -199,7 +273,7 @@ private struct TrimHandle: View {
                 .frame(width: 2.5, height: height * 0.4)
         )
         .contentShape(Rectangle().inset(by: -4))
-        .help(isLeading ? "Drag to trim the start" : "Drag to trim the end")
+        .help(help)
     }
 }
 

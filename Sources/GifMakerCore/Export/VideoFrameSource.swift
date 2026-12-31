@@ -8,6 +8,7 @@ public enum ExportError: LocalizedError {
     case cannotReadVideo(String)
     case cannotWriteVideo(String)
     case missingFrame
+    case nothingKept
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +17,7 @@ public enum ExportError: LocalizedError {
         case .cannotReadVideo(let detail): return "The recording couldn't be read. \(detail)"
         case .cannotWriteVideo(let detail): return "The video couldn't be written. \(detail)"
         case .missingFrame: return "The recording ended before all frames could be read."
+        case .nothingKept: return "The cuts don't leave any video to export."
         }
     }
 }

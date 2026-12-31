@@ -168,6 +168,98 @@ final class ExporterTests: XCTestCase {
         XCTAssertEqual(frameIndices(gif), (15..<30).map { Optional($0) })
     }
 
+    func testCutFramesAreAbsentFromTheExport() async throws {
+        let source = try await makeSmoothMovie()
+        var edit = settings()
+        edit.frameRate = .max
+        edit.cuts = [Cut(start: 0.5, end: 1.0)]
+        // Source frames 15 through 29 are cut, and nothing else.
+        let kept = (Array(0..<15) + Array(30..<45)).map { Optional($0) }
+        for loop in LoopType.allCases {
+            edit.loopType = loop
+            let (_, gif, _) = try await exportGIF(source, edit, name: "\(loop).gif")
+            switch loop {
+            case .normal: XCTAssertEqual(frameIndices(gif), kept)
+            case .reverse: XCTAssertEqual(frameIndices(gif), kept.reversed())
+            case .pingPong: XCTAssertEqual(frameIndices(gif), kept + kept.dropFirst().dropLast().reversed())
+            }
+        }
+
+        edit.cuts = [Cut(start: 0, end: 2)]
+        do {
+            _ = try await exportGIF(source, edit)
+            XCTFail("there is nothing left to export")
+        } catch ExportError.nothingKept {
+            // expected
+        }
+    }
+
+    /// Movies from elsewhere can go seconds without a new frame. A kept moment before the
+    /// cut must show the frame that was on screen, not the next one, which is in the cut.
+    func testCutFrameDoesNotLeakIntoASparseMovie() async throws {
+        let source = try await makeMovie(times: [0, 3, 6])
+        var edit = settings(duration: 7)
+        edit.trimStart = 2
+        edit.cuts = [Cut(start: 2.5, end: 6)]
+        for loop in LoopType.allCases {
+            edit.loopType = loop
+            let (_, gif, _) = try await exportGIF(source, edit, name: "\(loop).gif")
+            XCTAssertEqual(Set(frameIndices(gif)), [0, 2], "\(loop)")
+        }
+    }
+
+    func testKeptRangesAreTheTrimMinusTheCuts() {
+        func kept(_ cuts: [(Double, Double)]?) -> [Range<Double>] {
+            EditSettings(
+                trimStart: 1, trimEnd: 9, outputWidth: 320, cuts: cuts?.map { Cut(start: $0.0, end: $0.1) }
+            ).keptRanges
+        }
+        XCTAssertEqual(kept(nil), [1..<9])
+        XCTAssertEqual(kept([(5, 6), (2, 3)]), [1..<2, 3..<5, 6..<9], "sorted")
+        XCTAssertEqual(kept([(2, 5), (3, 4), (4, 6)]), [1..<2, 6..<9], "overlapping and nested")
+        XCTAssertEqual(kept([(0, 0.5), (9.5, 12)]), [1..<9], "outside the trim")
+        XCTAssertEqual(kept([(0, 2), (8, 12)]), [2..<8], "across the trim points")
+        XCTAssertEqual(kept([(0, 12), (13, 14)]), [])
+        XCTAssertEqual(kept([(4, 4), (6, 5)]), [1..<9], "empty or backwards")
+        XCTAssertEqual(kept([(2, 3), (3.000001, 4)]), [1..<2, 4..<9], "a sliver between cuts isn't kept")
+    }
+
+    func testNoSampleFallsInsideACut() {
+        let cutLists: [[Cut]] = [
+            [Cut(start: 1, end: 2)], [Cut(start: 0, end: 0.7), Cut(start: 3.3, end: 5)],
+            [Cut(start: 1, end: 2), Cut(start: 2.0000001, end: 3)],
+            [Cut(start: 0.1, end: 0.3), Cut(start: 0.35, end: 1.0 / 3), Cut(start: 0.7, end: 1.1), Cut(start: 1.13, end: 4)],
+        ]
+        for cuts in cutLists {
+            for rate in FrameRate.allCases {
+                for speed in [0.25, 1, 1.5, 4] {
+                    for loop in LoopType.allCases {
+                        let edit = EditSettings(
+                            trimStart: 0, trimEnd: 5, loopType: loop, outputWidth: 320, frameRate: rate, speed: speed,
+                            cuts: cuts)
+                        let plan = FramePlan(settings: edit, sourceWidth: 320, sourceHeight: 200, sourceDuration: 5)
+                        XCTAssertGreaterThan(plan.frameCount, 0)
+                        XCTAssertEqual(plan.sourceTimes, plan.sourceTimes.sorted())
+                        for time in plan.sequence.map({ plan.sourceTimes[$0] }) {
+                            XCTAssertFalse(
+                                cuts.contains { time > $0.start - 0.0009 && time < $0.end }, "\(time) is in \(cuts)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testMovingAnEdgeAlwaysLeavesSomeVideo() {
+        var edit = EditSettings(trimStart: 0, trimEnd: 5, outputWidth: 320, cuts: [Cut(start: 1, end: 4)])
+        edit.move(\.cuts![0].end, to: 4.5)
+        XCTAssertEqual(edit.cuts?[0].end, 4.5)
+        edit.move(\.cuts![0].end, to: 5)
+        edit.move(\.trimStart, to: 4.9)
+        XCTAssertEqual(edit.trimStart, 0.9, accuracy: 0.001)
+        XCTAssertEqual(edit.keptDuration, EditSettings.minimumTrimLength, accuracy: 0.001)
+    }
+
     func testSpeedChangesTimingButNotFrames() async throws {
         let source = try await makeSmoothMovie()
         var fast = settings()

@@ -376,6 +376,10 @@
                     model.setTrimStart(start)
                     model.endScrub()
                 }
+            case "cut":
+                if arguments.count >= 3, let start = Double(value), let end = Double(arguments[2]) {
+                    model.recording.settings.cuts = model.cuts + [Cut(start: start, end: end)]
+                }
             case "playing":
                 if (value == "1") != model.isPlaying { model.togglePlayback() }
             default: return reply("error", ["message": "unknown setting \(arguments[0])"])
@@ -420,7 +424,8 @@
             reply(
                 "editor",
                 [
-                    "trim": [settings.trimStart, settings.trimEnd], "loop": settings.loopType.rawValue,
+                    "trim": [settings.trimStart, settings.trimEnd], "cuts": model.cuts.map { [$0.start, $0.end] },
+                    "cutSelected": model.selectedCutID != nil, "loop": settings.loopType.rawValue,
                     "fps": plan.outputFPS, "frames": plan.frameCount, "size": [plan.outputWidth, plan.outputHeight],
                     "duration": plan.duration, "speed": settings.speed, "format": model.format.rawValue,
                     "captions": settings.captions.map {

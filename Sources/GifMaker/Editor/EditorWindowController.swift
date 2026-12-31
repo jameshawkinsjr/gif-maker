@@ -59,6 +59,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// Delete removes the selected cut. A focused text field handles the key itself, so it never gets here.
+    override func keyDown(with event: NSEvent) {
+        if event.specialKey == .delete || event.specialKey == .deleteForward, let id = model.selectedCutID {
+            model.deleteCut(id)
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
     func windowWillClose(_ notification: Notification) {
         model.tearDown()
         onClose?()

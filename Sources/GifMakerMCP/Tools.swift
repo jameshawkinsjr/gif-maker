@@ -13,7 +13,8 @@ enum Tools {
         steps so viewers can follow. Note how many seconds into the recording each step happens, so you can \
         caption it.
         4. stop_recording returns video_path.
-        5. make_gif with that video_path, trimming dead time and adding captions that explain each step.
+        5. make_gif with that video_path, trimming dead time, cutting out loading screens or \
+        private information, and adding captions that explain each step.
         6. preview to look at frames of the result and check it before handing it over.
         Coordinates are global screen points with the origin at the top-left of the main display, the same \
         space as screenshots. For small files keep width around 600–800 and fps at 10–15.
@@ -224,8 +225,8 @@ enum Tools {
         return Tool(
             name: "make_gif",
             description: """
-                Turn a video (from stop_recording, or any movie file) into a GIF or MP4: trim it, resize it, change \
-                the frame rate, speed and loop style, and add captions. Returns the output path, file size and \
+                Turn a video (from stop_recording, or any movie file) into a GIF or MP4: trim it, cut out slices \
+                from the middle, resize it, change the frame rate, speed and loop style, and add captions. Returns the output path, file size and \
                 dimensions. All times are seconds into the source video.
                 """,
             inputSchema: schema(
@@ -238,6 +239,20 @@ enum Tools {
                     "format": ["type": "string", "enum": ["gif", "mp4"], "description": "Default gif, or from output_path's extension."],
                     "trim_start": ["type": "number", "description": "Default 0."],
                     "trim_end": ["type": "number", "description": "Default: the end of the video."],
+                    "cuts": [
+                        "type": "array",
+                        "items": [
+                            "type": "object",
+                            "properties": [
+                                "start": ["type": "number", "description": "Seconds into the source video the cut starts."],
+                                "end": ["type": "number", "description": "Seconds into the source video the cut ends."],
+                            ],
+                            "required": ["start", "end"],
+                        ] as [String: Any],
+                        "description":
+                            "Slices to leave out, such as a loading screen or private information. The result jumps "
+                            + "straight over them.",
+                    ],
                     "width": [
                         "type": "integer",
                         "description": "Output width in pixels; height keeps the aspect ratio. Default: the on-screen width, at most 800.",
@@ -295,13 +310,17 @@ enum Tools {
                 let speed = min(
                     EditSettings.speedRange.upperBound,
                     max(EditSettings.speedRange.lowerBound, double(arguments["speed"]) ?? 1))
+                let cuts = try cuts(arguments["cuts"], duration: info.duration)
                 let captions = try (arguments["captions"] as? [Any] ?? []).map {
                     try caption($0, trimStart: trimStart, trimEnd: trimEnd)
                 }
 
                 let settings = EditSettings(
                     trimStart: trimStart, trimEnd: trimEnd, loopType: loop, outputWidth: width,
-                    frameRate: frameRate, speed: speed, captions: captions)
+                    frameRate: frameRate, speed: speed, captions: captions, cuts: cuts)
+                guard settings.keptDuration >= EditSettings.minimumTrimLength else {
+                    throw ToolError("The cuts leave less than \(EditSettings.minimumTrimLength)s of video.")
+                }
                 try FileManager.default.createDirectory(
                     at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let outcome = try await Exporter.export(
@@ -320,6 +339,23 @@ enum Tools {
                 }
                 return .json(result)
             })
+    }
+
+    /// Anything unusable is an error: a cut that was quietly skipped would publish what it was meant to hide.
+    private static func cuts(_ value: Any?, duration: Double) throws -> [Cut] {
+        guard let value else { return [] }
+        guard let items = value as? [Any] else { throw ToolError("cuts must be an array of {start, end} objects.") }
+        return try items.map { item in
+            guard let object = item as? [String: Any], let start = double(object["start"]),
+                let end = double(object["end"])
+            else { throw ToolError("Each cut needs a numeric start and end, in seconds.") }
+            guard end > start else { throw ToolError("A cut's end (\(end)s) must be after its start (\(start)s).") }
+            guard start < duration else {
+                throw ToolError(
+                    "A cut starts at \(start)s, but the video is only \(String(format: "%.2f", duration))s long.")
+            }
+            return Cut(start: start, end: end)
+        }
     }
 
     private static func caption(_ value: Any, trimStart: Double, trimEnd: Double) throws -> Caption {
