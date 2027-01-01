@@ -42,6 +42,7 @@ final class RecordingStoreTests: XCTestCase {
 
         newer.settings.loopType = .pingPong
         newer.settings.trimStart = 1.5
+        newer.settings.cuts = [Cut(start: 2, end: 3)]
         newer.settings.captions = [Caption(text: "Hello", start: 0, end: 2, font: .meme, animation: .drop)]
         store.update(newer)
 
@@ -49,6 +50,17 @@ final class RecordingStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.recordings.map(\.id), [newer.id, older.id], "newest first")
         XCTAssertEqual(reloaded.recordings.first, newer)
         XCTAssertEqual(reloaded.recording(withID: older.id), older)
+    }
+
+    func testMetadataFromBeforeCutsStillLoads() throws {
+        let store = RecordingStore(directory: directory)
+        let recording = try addRecording(to: store)
+        let file = directory.appendingPathComponent(recording.metadataFileName)
+        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("cuts"), "same as the old format")
+
+        let reloaded = RecordingStore(directory: directory)
+        XCTAssertEqual(reloaded.recordings, [recording])
+        XCTAssertEqual(reloaded.recordings.first?.settings.keptRanges, [0..<4])
     }
 
     func testDeletingRemovesTheMovieAndItsMetadata() throws {

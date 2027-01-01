@@ -141,6 +141,19 @@ public struct Caption: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// A slice of the recording left out of the result, in seconds of the source recording.
+public struct Cut: Identifiable, Codable, Hashable, Sendable {
+    public var id: UUID
+    public var start: Double
+    public var end: Double
+
+    public init(id: UUID = UUID(), start: Double, end: Double) {
+        self.id = id
+        self.start = start
+        self.end = end
+    }
+}
+
 /// Everything the editor lets you change about a recording.
 public struct EditSettings: Codable, Hashable, Sendable {
     public var trimStart: Double
@@ -152,13 +165,18 @@ public struct EditSettings: Codable, Hashable, Sendable {
     /// Playback speed multiplier. Changes frame timing, not which frames are used.
     public var speed: Double
     public var captions: [Caption]
+    /// Optional so that metadata saved before cuts existed still loads.
+    public var cuts: [Cut]?
 
     public static let speedRange: ClosedRange<Double> = 0.25...4
     public static let minimumTrimLength = 0.1
+    /// Kept pieces shorter than one frame at the fastest output rate are dropped, so that
+    /// two cuts that all but touch never let a frame through between them.
+    static let minimumPieceLength = 1 / FramePlan.maximumOutputFPS
 
     public init(
         trimStart: Double, trimEnd: Double, loopType: LoopType = .normal, outputWidth: Int,
-        frameRate: FrameRate = .standard, speed: Double = 1, captions: [Caption] = []
+        frameRate: FrameRate = .standard, speed: Double = 1, captions: [Caption] = [], cuts: [Cut]? = nil
     ) {
         self.trimStart = trimStart
         self.trimEnd = trimEnd
@@ -167,9 +185,43 @@ public struct EditSettings: Codable, Hashable, Sendable {
         self.frameRate = frameRate
         self.speed = speed
         self.captions = captions
+        self.cuts = cuts
     }
 
-    public var trimmedDuration: Double { max(0, trimEnd - trimStart) }
+    /// The parts of the recording that are shown: the trimmed range minus the cuts, ascending.
+    public var keptRanges: [Range<Double>] {
+        var kept: [Range<Double>] = []
+        var position = trimStart
+        func keep(until end: Double) {
+            if end - position >= Self.minimumPieceLength { kept.append(position..<end) }
+        }
+        for cut in (cuts ?? []).sorted(by: { $0.start < $1.start }) where cut.end > cut.start {
+            keep(until: min(cut.start, trimEnd))
+            position = max(position, cut.end)
+        }
+        keep(until: trimEnd)
+        return kept
+    }
+
+    public var keptDuration: Double { keptRanges.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) } }
+
+    /// Moves a trim point or the edge of a cut to `target`, or as far towards it as
+    /// still leaves `minimumTrimLength` of video.
+    public mutating func move(_ edge: WritableKeyPath<EditSettings, Double>, to target: Double) {
+        let origin = self[keyPath: edge]
+        self[keyPath: edge] = target
+        // The margin absorbs rounding when exactly the minimum is left.
+        let minimum = Self.minimumTrimLength - 1e-6
+        guard keptDuration < minimum else { return }
+        var allowed = origin
+        var refused = target
+        for _ in 0..<30 {
+            let middle = (allowed + refused) / 2
+            self[keyPath: edge] = middle
+            if keptDuration < minimum { refused = middle } else { allowed = middle }
+        }
+        self[keyPath: edge] = allowed
+    }
 }
 
 /// A captured clip plus its edit settings. The video itself lives next to the metadata on disk.

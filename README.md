@@ -18,6 +18,7 @@ A small, native macOS app for recording part of your screen and turning it into 
 ### Edit
 
 - Trim the start and end on a filmstrip.
+- Cut slices out of the middle, such as a loading screen or private information. Exports jump straight over them; the original recording on your Mac is left as it was, so removing a cut brings the slice back.
 - Loop type: normal, reverse, or ping-pong.
 - Output size, frame rate (10 / 15 / 24 / 30 fps) and playback speed (0.25× – 4×).
 - Captions with a choice of text style, colour, size, position, timing and animation (fade, scale, drop, move).
@@ -80,7 +81,7 @@ macOS ties the Screen Recording permission to the app's code signature. The buil
 1. Position the green frame over what you want to record.
 2. Press the record button (or the shortcut). The frame turns red while recording.
 3. Press it again to stop. The clip appears in the strip and opens in the editor.
-4. Trim, adjust the options, add captions, then **Save As…** or **Copy GIF**.
+4. Trim, click **Cut** to leave out a slice (drag its edges; Delete removes the cut), adjust the options, add captions, then **Save As…** or **Copy GIF**.
 
 The gear button holds the capture options (cursor, click highlights, exact size) and Settings, where you can change the shortcut and the recording limit, and set up [updates](#updates).
 
@@ -101,7 +102,7 @@ Other MCP clients take the same path as a `stdio` server command, with no argume
 | `list_windows` | Lists displays and on-screen windows with their ids and bounds. |
 | `start_recording` | Records an app's window, a window by id, a screen region or a whole display. Runs until `stop_recording`, or for a fixed `duration_seconds`. |
 | `stop_recording` | Stops and returns the path of the recorded movie. |
-| `make_gif` | Turns a movie into a GIF or MP4: trim, width, frame rate, speed, loop style and captions. |
+| `make_gif` | Turns a movie into a GIF or MP4: trim, cuts, width, frame rate, speed, loop style and captions. |
 | `preview` | Returns evenly spaced frames of a GIF or movie as one image, so the agent can check its work. |
 | `get_status` | Reports Screen Recording permission and whether a recording is running. |
 
@@ -115,7 +116,7 @@ The code is a Swift package with three targets:
 
 - **`GifMakerCore`** — everything that doesn't need a window.
   - `ScreenRecorder` captures a display region with ScreenCaptureKit and writes it to an H.264 movie. The app's own windows are excluded from the capture.
-  - `FramePlan` turns the edit settings (trim, frame rate, speed, loop type) into the exact list of frames to produce.
+  - `FramePlan` turns the edit settings (trim, cuts, frame rate, speed, loop type) into the exact list of frames to produce.
   - `Exporter` decodes those frames, scales them, draws captions, and feeds a GIF or MP4 writer. Reverse and ping-pong loops are decoded in chunks so memory stays bounded.
   - `GIFEncoder` is a streaming GIF encoder written for screen recordings: each frame gets its own palette, and only pixels that changed since the previous frame are stored.
   - `Updates` finds a newer build in the update folder: `ReleaseManifest` reads `latest.json`, `AppVersion` compares versions, `UpdateChecker` decides whether a build is newer and completely there, and `UpdateInstallPlan` holds the script that swaps the installed app for the new one and puts it back if that fails.

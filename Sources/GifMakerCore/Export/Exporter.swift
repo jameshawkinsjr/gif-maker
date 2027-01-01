@@ -28,6 +28,7 @@ public enum Exporter {
         let plan = FramePlan(
             settings: settings, sourceWidth: video.pixelWidth, sourceHeight: video.pixelHeight,
             sourceDuration: video.duration, evenDimensions: format == .mp4)
+        guard plan.frameCount > 0 else { throw ExportError.nothingKept }
         let renderer = FrameRenderer(width: plan.outputWidth, height: plan.outputHeight, captions: settings.captions)
 
         let sink: FrameSink
